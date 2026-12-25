@@ -82,6 +82,7 @@ jobs:
           CONFIG_PACKAGE_luci-app-passwall=y
           CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Hysteria=y
           CONFIG_PACKAGE_hysteria=y
+          CONFIG_PACKAGE_xz-utils=y
           CONFIG_PACKAGE_luci-app-store=y
           CONFIG_PACKAGE_luci-app-upnp=y
           CONFIG_PACKAGE_miniupnpd-nftables=y
@@ -101,25 +102,28 @@ jobs:
           CONFIG_PACKAGE_luci-i18n-ddns-zh-cn=y
           EOF
           make defconfig
-          echo "=== DEBUG store kconfig block ==="
-          grep -n -A 45 '^config PACKAGE_luci-app-store$' tmp/.config-package.in || echo "NO_STORE_SYMBOL_IN_KCONFIG"
-          echo "=== DEBUG grep app-store in kconfig ==="
-          grep -in 'app-store' tmp/.config-package.in | head -20 || true
-          echo "=== DEBUG related kconfig symbols ==="
-          grep -n '^config PACKAGE_\(luci-lib-taskd\|luci-lib-xterm\|taskd\|tar\|mount-utils\|procd\|procd-selinux\|curl\|script-utils\|coreutils-stty\|librt\)$' tmp/.config-package.in || true
-          echo "=== DEBUG .config lines of interest ==="
-          grep -n 'luci-app-store\|luci-lib-taskd\|luci-lib-xterm\|PACKAGE_taskd\|PACKAGE_tar=\|PACKAGE_mount-utils\|PACKAGE_procd\|PACKAGE_curl\|PACKAGE_script-utils\|PACKAGE_coreutils\|PACKAGE_librt\|PACKAGE_luci-lua-runtime\|PACKAGE_luci-lib-base' .config || true
-          echo "=== DEBUG end ==="
+          missing=""
           for c in \
             luci-app-passwall luci-app-passwall_INCLUDE_Hysteria hysteria \
             luci-app-store luci-app-upnp miniupnpd-nftables luci-app-wol \
             luci-app-ddns luci-app-diskman luci-compat \
             luci-i18n-base-zh-cn luci-i18n-passwall-zh-cn luci-i18n-diskman-zh-cn \
             luci-i18n-upnp-zh-cn luci-i18n-wol-zh-cn luci-i18n-ddns-zh-cn; do
-            grep -q "^CONFIG_PACKAGE_${c}=y" .config || { echo "MISSING CONFIG_PACKAGE_${c}"; exit 1; }
+            if ! grep -q "^CONFIG_PACKAGE_${c}=y" .config; then
+              echo "MISSING CONFIG_PACKAGE_${c}"
+              missing="$missing $c"
+            fi
           done
+          if [ -n "$missing" ]; then
+            for c in $missing; do
+              echo "=== kconfig block for PACKAGE_${c} ==="
+              grep -n -A 45 "^[[:space:]]*config PACKAGE_${c}$" tmp/.config-package.in || true
+              grep -n "PACKAGE_${c}[= ]" .config || true
+            done
+            exit 1
+          fi
           echo "--- selected target + extras ---"
-          grep -E '^CONFIG_TARGET_zte|^CONFIG_PACKAGE_(luci-app-|luci-i18n-|miniupnpd|hysteria|ddns-scripts|luci-compat)' .config
+          grep -E '^CONFIG_TARGET_zte|^CONFIG_PACKAGE_(luci-app-|luci-i18n-|miniupnpd|hysteria|ddns-scripts|luci-compat|xz-utils)' .config
           cp .config "$GITHUB_WORKSPACE/config.final"
 
       - name: Download source packages
