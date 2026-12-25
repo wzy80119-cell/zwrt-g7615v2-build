@@ -81,6 +81,8 @@ jobs:
           CONFIG_PACKAGE_luci-compat=y
           CONFIG_PACKAGE_luci-app-passwall=y
           CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Hysteria=y
+          # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Client is not set
+          # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Server is not set
           CONFIG_PACKAGE_hysteria=y
           CONFIG_PACKAGE_xz-utils=y
           CONFIG_PACKAGE_luci-app-store=y
@@ -102,6 +104,10 @@ jobs:
           CONFIG_PACKAGE_luci-i18n-ddns-zh-cn=y
           EOF
           make defconfig
+          if grep -q '^CONFIG_PACKAGE_shadowsocks-rust' .config; then
+            echo "ERROR: shadowsocks-rust still selected (pulls rust host build; upstream CI LLVM artifact 404)"
+            exit 1
+          fi
           missing=""
           for c in \
             luci-app-passwall luci-app-passwall_INCLUDE_Hysteria hysteria \
