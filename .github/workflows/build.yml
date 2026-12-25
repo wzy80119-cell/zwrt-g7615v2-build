@@ -101,6 +101,15 @@ jobs:
           CONFIG_PACKAGE_luci-i18n-ddns-zh-cn=y
           EOF
           make defconfig
+          echo "=== DEBUG store kconfig block ==="
+          grep -n -A 45 '^config PACKAGE_luci-app-store$' tmp/.config-package.in || echo "NO_STORE_SYMBOL_IN_KCONFIG"
+          echo "=== DEBUG grep app-store in kconfig ==="
+          grep -in 'app-store' tmp/.config-package.in | head -20 || true
+          echo "=== DEBUG related kconfig symbols ==="
+          grep -n '^config PACKAGE_\(luci-lib-taskd\|luci-lib-xterm\|taskd\|tar\|mount-utils\|procd\|procd-selinux\|curl\|script-utils\|coreutils-stty\|librt\)$' tmp/.config-package.in || true
+          echo "=== DEBUG .config lines of interest ==="
+          grep -n 'luci-app-store\|luci-lib-taskd\|luci-lib-xterm\|PACKAGE_taskd\|PACKAGE_tar=\|PACKAGE_mount-utils\|PACKAGE_procd\|PACKAGE_curl\|PACKAGE_script-utils\|PACKAGE_coreutils\|PACKAGE_librt\|PACKAGE_luci-lua-runtime\|PACKAGE_luci-lib-base' .config || true
+          echo "=== DEBUG end ==="
           for c in \
             luci-app-passwall luci-app-passwall_INCLUDE_Hysteria hysteria \
             luci-app-store luci-app-upnp miniupnpd-nftables luci-app-wol \
