@@ -62,8 +62,13 @@ jobs:
         working-directory: ZWRT
         run: |
           set -euo pipefail
+          # iStoreOS app store feed (pinned), on top of ZWRT default feeds
+          grep -q '^src-git istore ' feeds.conf.default || \
+            echo 'src-git istore https://github.com/linkease/istore.git^326d21c5a9246f7828db4314349fb2483faf10b0' >> feeds.conf.default
+          cat feeds.conf.default
           ./scripts/feeds update -a
           ./scripts/feeds install -a
+          ./scripts/feeds install -d y -p istore luci-app-store
 
       - name: Configure for zte_g7615v2
         working-directory: ZWRT
@@ -73,11 +78,39 @@ jobs:
           CONFIG_TARGET_zte=y
           CONFIG_TARGET_zte_zx279133=y
           CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615v2=y
+          CONFIG_PACKAGE_luci-compat=y
+          CONFIG_PACKAGE_luci-app-passwall=y
+          CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Hysteria=y
+          CONFIG_PACKAGE_hysteria=y
+          CONFIG_PACKAGE_luci-app-store=y
+          CONFIG_PACKAGE_luci-app-upnp=y
+          CONFIG_PACKAGE_miniupnpd-nftables=y
+          CONFIG_PACKAGE_luci-app-wol=y
+          CONFIG_PACKAGE_luci-app-ddns=y
+          CONFIG_PACKAGE_ddns-scripts-aliyun=y
+          CONFIG_PACKAGE_ddns-scripts-cloudflare=y
+          CONFIG_PACKAGE_ddns-scripts-dnspod=y
+          CONFIG_PACKAGE_ddns-scripts-dnspod-v3=y
+          CONFIG_PACKAGE_ddns-scripts-huaweicloud=y
+          CONFIG_PACKAGE_luci-app-diskman=y
+          CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
+          CONFIG_PACKAGE_luci-i18n-passwall-zh-cn=y
+          CONFIG_PACKAGE_luci-i18n-diskman-zh-cn=y
+          CONFIG_PACKAGE_luci-i18n-upnp-zh-cn=y
+          CONFIG_PACKAGE_luci-i18n-wol-zh-cn=y
+          CONFIG_PACKAGE_luci-i18n-ddns-zh-cn=y
           EOF
           make defconfig
-          grep -q '^CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615v2=y' .config
-          echo "--- selected target ---"
-          grep -E '^CONFIG_TARGET_|^CONFIG_PACKAGE_luci(-app-zte|-theme)?' .config | head -40 || true
+          for c in \
+            luci-app-passwall luci-app-passwall_INCLUDE_Hysteria hysteria \
+            luci-app-store luci-app-upnp miniupnpd-nftables luci-app-wol \
+            luci-app-ddns luci-app-diskman luci-compat \
+            luci-i18n-base-zh-cn luci-i18n-passwall-zh-cn luci-i18n-diskman-zh-cn \
+            luci-i18n-upnp-zh-cn luci-i18n-wol-zh-cn luci-i18n-ddns-zh-cn; do
+            grep -q "^CONFIG_PACKAGE_${c}=y" .config || { echo "MISSING CONFIG_PACKAGE_${c}"; exit 1; }
+          done
+          echo "--- selected target + extras ---"
+          grep -E '^CONFIG_TARGET_zte|^CONFIG_PACKAGE_(luci-app-|luci-i18n-|miniupnpd|hysteria|ddns-scripts|luci-compat)' .config
           cp .config "$GITHUB_WORKSPACE/config.final"
 
       - name: Download source packages
@@ -147,4 +180,4 @@ jobs:
           tag="g7615v2-build-${{ github.run_number }}"
           gh release create "$tag" release/* \
             --title "ZWRT zte_g7615v2 build ${{ github.run_number }}" \
-            --notes "Cloud build of fxfall/ZWRT @ ${ZWRT_REF} for ZTE ZXHN G7615V2 (Unicom vid=77). initramfs.itb = TTL/TFTP RAM boot; squashfs-sysupgrade.bin = flash image."
+            --notes "Cloud build of fxfall/ZWRT @ ${ZWRT_REF} for ZTE ZXHN G7615V2 (Unicom vid=77). Extras: PassWall(+Hysteria), iStore, UPnP, WOL, DDNS, DiskMan, zh-cn UI. initramfs.itb = TTL/TFTP RAM boot; squashfs-sysupgrade.bin = flash image."
