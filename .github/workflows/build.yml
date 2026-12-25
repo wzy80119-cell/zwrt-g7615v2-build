@@ -192,5 +192,6 @@ jobs:
           set -euo pipefail
           tag="g7615v2-build-${{ github.run_number }}"
           gh release create "$tag" release/* \
+            --repo "${GITHUB_REPOSITORY}" \
             --title "ZWRT zte_g7615v2 build ${{ github.run_number }}" \
             --notes "Cloud build of fxfall/ZWRT @ ${ZWRT_REF} for ZTE ZXHN G7615V2 (Unicom vid=77). Extras: PassWall(+Hysteria), iStore, UPnP, WOL, DDNS, DiskMan, zh-cn UI. initramfs.itb = TTL/TFTP RAM boot; squashfs-sysupgrade.bin = flash image."
