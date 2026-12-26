@@ -7,6 +7,12 @@ on:
       - '.github/**'
       - 'README.md'
   workflow_dispatch:
+    inputs:
+      force:
+        description: '强制重新编译（即使上游无更新）'
+        required: false
+        default: false
+        type: boolean
   schedule:
     # 10:00 and 22:00 Asia/Shanghai
     - cron: '0 2 * * *'
@@ -24,38 +30,67 @@ jobs:
     outputs:
       build: ${{ steps.detect.outputs.build }}
       ref: ${{ steps.detect.outputs.ref }}
+      base_ref: ${{ steps.detect.outputs.base_ref }}
+      version: ${{ steps.detect.outputs.version }}
     steps:
       - name: Checkout build repo
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       - name: Check upstream ZWRT
         id: detect
         env:
           EVENT_NAME: ${{ github.event_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+          FORCE: ${{ inputs.force }}
         run: |
           set -euo pipefail
           pinned=$(tr -d ' \t\r\n' < .zwrt-ref)
+          version="v$(TZ=Asia/Shanghai date +%Y.%m.%d)-build${RUN_NUMBER}"
           echo "pinned=$pinned"
-          if [ "$EVENT_NAME" != "schedule" ]; then
-            echo "build=true" >> "$GITHUB_OUTPUT"
-            echo "ref=$pinned" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          latest=$(git ls-remote https://github.com/fxfall/ZWRT.git refs/heads/next | awk '{print $1}')
-          echo "upstream next=$latest"
-          if [ "${#latest}" -ne 40 ]; then
-            echo "ERROR: failed to resolve upstream next" >&2
-            exit 1
-          fi
-          if [ "$latest" = "$pinned" ]; then
-            echo "No upstream update ($pinned); skipping build."
-            echo "build=false" >> "$GITHUB_OUTPUT"
-            echo "ref=$pinned" >> "$GITHUB_OUTPUT"
-          else
-            echo "Upstream update: $pinned -> $latest"
+          echo "version=$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            latest=$(git ls-remote "$ZWRT_REPO" refs/heads/next | awk '{print $1}')
+            echo "upstream next=$latest"
+            if [ "${#latest}" -ne 40 ]; then
+              echo "ERROR: failed to resolve upstream next" >&2
+              exit 1
+            fi
+            if [ "$latest" = "$pinned" ] && [ "$FORCE" != "true" ]; then
+              echo "No upstream update ($pinned); skipping build."
+              echo "build=false" >> "$GITHUB_OUTPUT"
+              echo "ref=$pinned" >> "$GITHUB_OUTPUT"
+              echo "base_ref=$pinned" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if [ "$latest" = "$pinned" ]; then
+              echo "Manual force rebuild at $pinned"
+              base="$pinned"
+            else
+              echo "Upstream update: $pinned -> $latest"
+              base="$pinned"
+            fi
             echo "build=true" >> "$GITHUB_OUTPUT"
             echo "ref=$latest" >> "$GITHUB_OUTPUT"
+            echo "base_ref=$base" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+
+          echo "build=true" >> "$GITHUB_OUTPUT"
+          echo "ref=$pinned" >> "$GITHUB_OUTPUT"
+          base="$pinned"
+          if git rev-parse --verify HEAD~1 >/dev/null 2>&1 && \
+             ! git diff --quiet HEAD~1 HEAD -- .zwrt-ref 2>/dev/null; then
+            prev=$(git show HEAD~1:.zwrt-ref 2>/dev/null | tr -d ' \t\r\n' || true)
+            if [ -n "$prev" ] && [ "$prev" != "$pinned" ]; then
+              base="$prev"
+              echo "Upstream ref updated in push: $prev -> $pinned"
+            fi
+          fi
+          echo "base_ref=$base" >> "$GITHUB_OUTPUT"
 
   build:
     needs: check
@@ -64,6 +99,8 @@ jobs:
     timeout-minutes: 350
     env:
       ZWRT_REF: ${{ needs.check.outputs.ref }}
+      ZWRT_BASE_REF: ${{ needs.check.outputs.base_ref }}
+      VERSION: ${{ needs.check.outputs.version }}
 
     steps:
       - name: Checkout build repo
@@ -131,9 +168,28 @@ jobs:
           cp -a files/. ZWRT/files/
           test -x ZWRT/files/usr/sbin/fttr-debug
           test -f ZWRT/files/etc/uci-defaults/99-fttr-debug-defaults
-          cat config/base.config config/extras.config > ZWRT/.config
+          test -n "$VERSION"
+          {
+            cat config/base.config config/extras.config
+            echo 'CONFIG_IMAGEOPT=y'
+            echo 'CONFIG_VERSIONOPT=y'
+            echo '# CONFIG_VERSION_FILENAMES is not set'
+            echo '# CONFIG_VERSION_CODE_FILENAMES is not set'
+            # 每次构建生成独立版本号，写入固件的 DISTRIB_REVISION
+            printf 'CONFIG_VERSION_CODE="%s"\n' "$VERSION"
+          } > ZWRT/.config
           cd ZWRT
           make defconfig
+          if ! grep -qxF "CONFIG_VERSION_CODE=\"${VERSION}\"" .config; then
+            echo "ERROR: CONFIG_VERSION_CODE not applied: ${VERSION}"
+            grep -n 'VERSION_CODE\|VERSIONOPT\|IMAGEOPT' .config || true
+            exit 1
+          fi
+          if grep -qE '^CONFIG_VERSION_(CODE_)?FILENAMES=y' .config; then
+            echo "ERROR: version prefix in filenames must stay disabled"
+            grep -n 'VERSION.*FILENAMES' .config || true
+            exit 1
+          fi
           if grep -q '^CONFIG_PACKAGE_shadowsocks-rust' .config; then
             echo "ERROR: shadowsocks-rust still selected (pulls rust host build; upstream CI LLVM artifact 404)"
             exit 1
@@ -206,8 +262,29 @@ jobs:
           python3 scripts/patch_initramfs_init.py "$itb" build-initramfs-fixed.itb | tee patch-initramfs.log
           mv "$itb" "${itb%.itb}.unpatched.itb"
           mv build-initramfs-fixed.itb "$itb"
-          (cd release && sha256sum * | tee SHA256SUMS.release)
           ls -la release/
+
+      - name: Generate Chinese release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_REF: ${{ needs.check.outputs.base_ref }}
+          REF: ${{ needs.check.outputs.ref }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$VERSION" > release/VERSION.txt
+          python3 scripts/gen_release_notes.py \
+            --version "$VERSION" \
+            --build "$BUILD_NUMBER" \
+            --base-ref "$BASE_REF" \
+            --ref "$REF" \
+            --repo fxfall/ZWRT \
+            --out release/RELEASE_NOTES.md
+
+      - name: Generate checksums
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum * | tee SHA256SUMS.release)
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
@@ -240,8 +317,8 @@ jobs:
           ref="$ZWRT_REF"
           gh release create "$tag" release/* \
             --repo "${GITHUB_REPOSITORY}" \
-            --title "ZWRT zte_g7615v2 build ${{ github.run_number }} (${ref:0:7})" \
-            --notes "Cloud build of fxfall/ZWRT @ ${ref} for ZTE ZXHN G7615V2 (Unicom vid=77). Extras: PassWall(+Hysteria), iStore, UPnP, WOL, DDNS, DiskMan, zh-cn UI, ttyd, diagnostics (iperf3/htop/conntrack/lsof/strace/screen/uboot-envtools); overlay: fttr-debug, log_size=1024, router first-boot defaults (lan1 WAN, LAN 192.168.100.1/24, WiFi 7615_2.4G/7615_5G psk pp999999, root password). initramfs.itb has the minimal /init baked in for 512 MiB TFTP RAM boot (original kept as *.unpatched.itb); squashfs-sysupgrade.bin = persistent flash image."
+            --title "ZWRT G7615V2 ${VERSION} (${ref:0:7})" \
+            --notes-file release/RELEASE_NOTES.md
 
       - name: Record pinned upstream ref
         if: success() && needs.check.outputs.ref != ''

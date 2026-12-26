@@ -2,8 +2,10 @@
 
 GitHub Actions 编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT)（ImmortalWrt 25.12 / Linux 7.3.10）的 `zte_g7615v2`（联通 G7615V2，vid=77）固件。
 
-- 源码提交：`.zwrt-ref`（当前 `f12059ad47530a5c5143e840709e780cfb5a37b4`，next 分支）
-- 触发：push 到 `main`（仅 `.github/`、`README.md` 除外）、Actions 手动，或每天 **10:00 / 22:00（北京时间）** 定时检查 fxfall/ZWRT `next`；有新提交时用新版本编译，成功后自动把 `.zwrt-ref` 更新为该提交
+- 源码提交：以 `.zwrt-ref` 为准（当前指向 `13e8d55d50388b74bf5a157f895ece84c8462698`，next 分支）
+- 触发：push 到 `main`（仅 `.github/`、`README.md` 除外）、Actions 手动（可勾选强制重编），或每天 **10:00 / 22:00（北京时间）** 定时检查 fxfall/ZWRT `next`；有新提交时按最新提交编译，成功后自动把 `.zwrt-ref` 更新为该提交
+- 版本号规则：每次构建生成 `vYYYY.MM.DD-build<N>`（北京时间日期 + Actions 构建序号），通过 `CONFIG_VERSION_CODE` 写入固件，可在 `DISTRIB_REVISION` / `DISTRIB_DESCRIPTION` 中看到；Release tag 为 `g7615v2-build-<N>`
+- 中文发布说明：每次构建自动运行 `scripts/gen_release_notes.py`，生成 `RELEASE_NOTES.md`（含版本号、上游提交区间、按模块分类的中文更新说明、默认配置、产物列表与刷机提示），并作为 Release 正文和附件；`VERSION.txt` 记录版本号
 - 配置：`config/base.config`（target）+ `config/extras.config`（包）
   - PassWall(+Hysteria)、iStore、UPnP、WOL、DDNS（阿里/CF/DNSPod/华为云）、DiskMan、zh-cn
   - 诊断/终端：ttyd + LuCI、iperf3、htop、conntrack、lsof、strace、screen、uboot-envtools
@@ -16,6 +18,6 @@ GitHub Actions 编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT)（ImmortalWr
   - `zwrt-zte-zx279133-zte_g7615v2-initramfs.itb`：已补 `/init`，可直接 TTL + TFTP 内存启动
   - `zwrt-zte-zx279133-zte_g7615v2-initramfs.unpatched.itb`：原版 `/init`（仅供对照）
   - `zwrt-zte-zx279133-zte_g7615v2-squashfs-sysupgrade.bin`：持久化固件（在内存版里 `sysupgrade -n`，或在现有 ZWRT 上 `sysupgrade`）
-  - `.manifest`、`config.buildinfo`、`feeds.buildinfo`、`version.buildinfo`、`SHA256SUMS.release`
+  - `.manifest`、`config.buildinfo`、`feeds.buildinfo`、`version.buildinfo`、`VERSION.txt`、`RELEASE_NOTES.md`、`SHA256SUMS.release`
 - 构建日志 artifact：`zwrt-g7615v2-build-logs`（`build.log` / `build-retry.log` / `config.final` / `patch-initramfs.log`）
 - 刷机步骤与 TTL 接线见 fxfall/ZWRT `docs/flashing/ttl-flash-g7615v2.md`
