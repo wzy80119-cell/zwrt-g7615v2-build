@@ -10,7 +10,6 @@ permissions:
 
 env:
   ZWRT_REPO: https://github.com/fxfall/ZWRT.git
-  ZWRT_REF: 2160be0eda980bd2a0a65b8e88df69c853af331c
 
 jobs:
   build:
@@ -18,6 +17,9 @@ jobs:
     timeout-minutes: 350
 
     steps:
+      - name: Checkout build repo
+        uses: actions/checkout@v4
+
       - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
@@ -29,6 +31,9 @@ jobs:
       - name: Clone ZWRT
         run: |
           set -euo pipefail
+          ZWRT_REF=$(tr -d ' \t\r\n' < .zwrt-ref)
+          echo "ZWRT_REF=$ZWRT_REF"
+          test "${#ZWRT_REF}" -eq 40
           git init ZWRT
           cd ZWRT
           git remote add origin "$ZWRT_REPO"
@@ -71,65 +76,41 @@ jobs:
           ./scripts/feeds install -d y -p istore luci-app-store
 
       - name: Configure for zte_g7615v2
-        working-directory: ZWRT
         run: |
           set -euo pipefail
-          cat > .config <<'EOF'
-          CONFIG_TARGET_zte=y
-          CONFIG_TARGET_zte_zx279133=y
-          CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615v2=y
-          CONFIG_PACKAGE_luci-compat=y
-          CONFIG_PACKAGE_luci-app-passwall=y
-          CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Hysteria=y
-          # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Client is not set
-          # CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Server is not set
-          CONFIG_PACKAGE_hysteria=y
-          CONFIG_PACKAGE_xz-utils=y
-          CONFIG_PACKAGE_luci-app-store=y
-          CONFIG_PACKAGE_luci-app-upnp=y
-          CONFIG_PACKAGE_miniupnpd-nftables=y
-          CONFIG_PACKAGE_luci-app-wol=y
-          CONFIG_PACKAGE_luci-app-ddns=y
-          CONFIG_PACKAGE_ddns-scripts-aliyun=y
-          CONFIG_PACKAGE_ddns-scripts-cloudflare=y
-          CONFIG_PACKAGE_ddns-scripts-dnspod=y
-          CONFIG_PACKAGE_ddns-scripts-dnspod-v3=y
-          CONFIG_PACKAGE_ddns-scripts-huaweicloud=y
-          CONFIG_PACKAGE_luci-app-diskman=y
-          CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
-          CONFIG_PACKAGE_luci-i18n-passwall-zh-cn=y
-          CONFIG_PACKAGE_luci-i18n-diskman-zh-cn=y
-          CONFIG_PACKAGE_luci-i18n-upnp-zh-cn=y
-          CONFIG_PACKAGE_luci-i18n-wol-zh-cn=y
-          CONFIG_PACKAGE_luci-i18n-ddns-zh-cn=y
-          EOF
+          # Rootfs overlay (fttr-debug, uci-defaults); OpenWrt merges TOPDIR/files
+          mkdir -p ZWRT/files
+          cp -a files/. ZWRT/files/
+          test -x ZWRT/files/usr/sbin/fttr-debug
+          test -f ZWRT/files/etc/uci-defaults/99-fttr-debug-defaults
+          cat config/base.config config/extras.config > ZWRT/.config
+          cd ZWRT
           make defconfig
           if grep -q '^CONFIG_PACKAGE_shadowsocks-rust' .config; then
             echo "ERROR: shadowsocks-rust still selected (pulls rust host build; upstream CI LLVM artifact 404)"
             exit 1
           fi
           missing=""
-          for c in \
-            luci-app-passwall luci-app-passwall_INCLUDE_Hysteria hysteria \
-            luci-app-store luci-app-upnp miniupnpd-nftables luci-app-wol \
-            luci-app-ddns luci-app-diskman luci-compat \
-            luci-i18n-base-zh-cn luci-i18n-passwall-zh-cn luci-i18n-diskman-zh-cn \
-            luci-i18n-upnp-zh-cn luci-i18n-wol-zh-cn luci-i18n-ddns-zh-cn; do
-            if ! grep -q "^CONFIG_PACKAGE_${c}=y" .config; then
-              echo "MISSING CONFIG_PACKAGE_${c}"
-              missing="$missing $c"
+          while IFS= read -r sym; do
+            [ -z "$sym" ] && continue
+            if ! grep -q "^${sym}=y" .config; then
+              echo "MISSING ${sym}"
+              missing="$missing $sym"
             fi
+          done < <(grep -E '^CONFIG_[A-Za-z0-9_]+=y$' "$GITHUB_WORKSPACE/config/extras.config" | cut -d= -f1)
+          for t in CONFIG_TARGET_zte CONFIG_TARGET_zte_zx279133 CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615v2; do
+            grep -q "^${t}=y" .config || missing="$missing $t"
           done
           if [ -n "$missing" ]; then
-            for c in $missing; do
-              echo "=== kconfig block for PACKAGE_${c} ==="
-              grep -n -A 45 "^[[:space:]]*config PACKAGE_${c}$" tmp/.config-package.in || true
-              grep -n "PACKAGE_${c}[= ]" .config || true
+            for sym in $missing; do
+              echo "=== kconfig block for ${sym#CONFIG_} ==="
+              grep -n -A 45 "^[[:space:]]*config ${sym#CONFIG_}$" tmp/.config-package.in || true
+              grep -n "${sym#CONFIG_}[= ]" .config || true
             done
             exit 1
           fi
           echo "--- selected target + extras ---"
-          grep -E '^CONFIG_TARGET_zte|^CONFIG_PACKAGE_(luci-app-|luci-i18n-|miniupnpd|hysteria|ddns-scripts|luci-compat|xz-utils)' .config
+          grep -E '^CONFIG_TARGET_zte|^CONFIG_PACKAGE_(luci-app-|luci-i18n-|miniupnpd|hysteria|ddns-scripts|luci-compat|xz-utils|iperf3|conntrack|lsof|htop|strace|screen|ttyd|uboot-envtools)' .config
           cp .config "$GITHUB_WORKSPACE/config.final"
 
       - name: Download source packages
@@ -164,11 +145,21 @@ jobs:
           set -euo pipefail
           mkdir -p release
           cp -v ZWRT/bin/targets/zte/zx279133/*g7615v2* release/
-          cp -v ZWRT/bin/targets/zte/zx279133/sha256sums release/ || true
+          for f in config.buildinfo feeds.buildinfo version.buildinfo; do
+            if [ -f "ZWRT/bin/targets/zte/zx279133/$f" ]; then
+              cp -v "ZWRT/bin/targets/zte/zx279133/$f" release/
+            fi
+          done
+          itb=$(ls release/*-initramfs.itb)
+          test -f "$itb"
+          ls release/*sysupgrade.bin > /dev/null
+          # Stock /init copies the whole rootfs into a tmpfs (OOM on 512 MiB).
+          # Bake the minimal /init in and refresh FIT hashes; keep original.
+          python3 scripts/patch_initramfs_init.py "$itb" build-initramfs-fixed.itb | tee patch-initramfs.log
+          mv "$itb" "${itb%.itb}.unpatched.itb"
+          mv build-initramfs-fixed.itb "$itb"
+          (cd release && sha256sum * | tee SHA256SUMS.release)
           ls -la release/
-          test -f release/*initramfs.itb
-          test -f release/*sysupgrade.bin
-          sha256sum release/* | tee release/SHA256SUMS.release
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
@@ -187,6 +178,7 @@ jobs:
             build.log
             build-retry.log
             config.final
+            patch-initramfs.log
           if-no-files-found: warn
           retention-days: 14
 
@@ -197,7 +189,8 @@ jobs:
         run: |
           set -euo pipefail
           tag="g7615v2-build-${{ github.run_number }}"
+          ref=$(tr -d ' \t\r\n' < .zwrt-ref)
           gh release create "$tag" release/* \
             --repo "${GITHUB_REPOSITORY}" \
-            --title "ZWRT zte_g7615v2 build ${{ github.run_number }}" \
-            --notes "Cloud build of fxfall/ZWRT @ ${ZWRT_REF} for ZTE ZXHN G7615V2 (Unicom vid=77). Extras: PassWall(+Hysteria), iStore, UPnP, WOL, DDNS, DiskMan, zh-cn UI. initramfs.itb = TTL/TFTP RAM boot; squashfs-sysupgrade.bin = flash image."
+            --title "ZWRT zte_g7615v2 build ${{ github.run_number }} (${ref:0:7})" \
+            --notes "Cloud build of fxfall/ZWRT @ ${ref} for ZTE ZXHN G7615V2 (Unicom vid=77). Extras: PassWall(+Hysteria), iStore, UPnP, WOL, DDNS, DiskMan, zh-cn UI, ttyd, diagnostics (iperf3/htop/conntrack/lsof/strace/screen/uboot-envtools); overlay: fttr-debug, log_size=1024. initramfs.itb has the minimal /init baked in for 512 MiB TFTP RAM boot (original kept as *.unpatched.itb); squashfs-sysupgrade.bin = persistent flash image."
