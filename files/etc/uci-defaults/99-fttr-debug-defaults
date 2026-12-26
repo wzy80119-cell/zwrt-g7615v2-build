@@ -1,0 +1,5 @@
+#!/bin/sh
+# Increase system log ring buffer to 1 MiB for FTTR / OMCI / RoomPON / PON debugging
+uci -q set system.@system[0].log_size='1024'
+uci -q commit system
+exit 0

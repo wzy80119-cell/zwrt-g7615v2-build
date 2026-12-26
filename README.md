@@ -1,2 +1,20 @@
-# zwrt-g7615v2-build
-ZWRT (ImmortalWrt 25.12) cloud build for ZTE ZXHN G7615V2 (Unicom vid=77) via GitHub Actions
+# ZWRT ZTE G7615V2 云编译
+
+GitHub Actions 编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT)（ImmortalWrt 25.12 / Linux 7.3.10）的 `zte_g7615v2`（联通 G7615V2，vid=77）固件。
+
+- 源码提交：`.zwrt-ref`（当前 `f12059ad47530a5c5143e840709e780cfb5a37b4`，next 分支）
+- 触发：push 到 `main`，或 Actions → *Build ZWRT G7615V2* → Run workflow
+- 配置：`config/base.config`（target）+ `config/extras.config`（包）
+  - PassWall(+Hysteria)、iStore、UPnP、WOL、DDNS（阿里/CF/DNSPod/华为云）、DiskMan、zh-cn
+  - 诊断/终端：ttyd + LuCI、iperf3、htop、conntrack、lsof、strace、screen、uboot-envtools
+- 根目录 overlay：`files/` 编译前拷入 `ZWRT/files/`
+  - `usr/sbin/fttr-debug`：FTTR/PON 只读诊断脚本（status/bundle/watch/probe-i2c/hw-diag/capture）
+  - `etc/uci-defaults/99-fttr-debug-defaults`：`system.log_size` 128 → 1024 KiB
+- initramfs：构建后由 `scripts/patch_initramfs_init.py` 改写 FIT 里的 `/init` 为最小 `exec /sbin/init`（512 MiB 板子上原版 tmpfs 拷贝会 OOM），并重算 crc32/sha1/sha256；原版保留为 `*.unpatched.itb`
+- 产物：Actions artifact `zwrt-g7615v2-firmware` 与 Release `g7615v2-build-<run>`
+  - `zwrt-zte-zx279133-zte_g7615v2-initramfs.itb`：已补 `/init`，可直接 TTL + TFTP 内存启动
+  - `zwrt-zte-zx279133-zte_g7615v2-initramfs.unpatched.itb`：原版 `/init`（仅供对照）
+  - `zwrt-zte-zx279133-zte_g7615v2-squashfs-sysupgrade.bin`：持久化固件（在内存版里 `sysupgrade -n`，或在现有 ZWRT 上 `sysupgrade`）
+  - `.manifest`、`config.buildinfo`、`feeds.buildinfo`、`version.buildinfo`、`SHA256SUMS.release`
+- 构建日志 artifact：`zwrt-g7615v2-build-logs`（`build.log` / `build-retry.log` / `config.final` / `patch-initramfs.log`）
+- 刷机步骤与 TTL 接线见 fxfall/ZWRT `docs/flashing/ttl-flash-g7615v2.md`

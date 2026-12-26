@@ -1,0 +1,232 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Read-only FTTR downstream diagnostic helper for ZTE ZXHN G7615V2 (ZWRT)
+
+mask_secrets() {
+	sed -E \
+		-e 's/(option[[:space:]]+loid_password[[:space:]]+).*/\1'\''***MASKED***'\''/g' \
+		-e 's/(option[[:space:]]+password[[:space:]]+).*/\1'\''***MASKED***'\''/g' \
+		-e 's/(option[[:space:]]+key[[:space:]]+).*/\1'\''***MASKED***'\''/g'
+}
+
+find_zx201_sysfs() {
+	for d in /sys/bus/spi/drivers/zx279201/*; do
+		[ -d "$d" ] && [ -e "$d/miniolt_power" ] && { printf '%s\n' "$d"; return 0; }
+	done
+	return 1
+}
+
+find_fttr_i2c_num() {
+	for d in /sys/bus/i2c/devices/i2c-*; do
+		[ -r "$d/name" ] || continue
+		name="$(cat "$d/name" 2>/dev/null)"
+		case "$name" in
+			*fttr*|*i2c-gpio*)
+				if [ -r "$d/of_node/name" ]; then
+					ofn="$(tr -d '\0' < "$d/of_node/name" 2>/dev/null)"
+					case "$ofn" in *fttr*) basename "$d" | sed 's/^i2c-//'; return 0 ;; esac
+				fi
+				;;
+		esac
+	done
+	return 1
+}
+
+section() {
+	printf '\n==================== %s ====================\n' "$1"
+}
+
+fttr_status() {
+	section "1. Release & Board"
+	echo "date:  $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+	echo "model: $(cat /tmp/sysinfo/model 2>/dev/null || echo unknown)"
+	echo "board: $(cat /tmp/sysinfo/board_name 2>/dev/null || echo unknown)"
+	[ -r /etc/openwrt_release ] && cat /etc/openwrt_release
+	uname -a
+
+	section "2. UCI Config (masked)"
+	[ -r /etc/config/zte_fttr ] && mask_secrets < /etc/config/zte_fttr || echo "(missing /etc/config/zte_fttr)"
+	echo "--- zmesh roompon ---"
+	uci -q show zmesh.roompon || echo "(no zmesh.roompon config)"
+
+	section "3. Processes & Ports"
+	ps w | grep -E 'zte-fttrd|zmeshd|zte-pond|zte-miniolt|prplmesh|hostapd' | grep -v grep || true
+	if command -v ss >/dev/null 2>&1; then
+		ss -tulpn 2>/dev/null | grep -E '23002|23003|53|67|68' || true
+	fi
+
+	section "4. ZX279201 & FTTR Sysfs"
+	SYSDIR="$(find_zx201_sysfs || true)"
+	if [ -n "$SYSDIR" ]; then
+		echo "zx279201 sysfs: $SYSDIR"
+		for f in miniolt_power miniolt_serdes miniolt_gpon miniolt_gpon_counters miniolt_spi_stats; do
+			if [ -r "$SYSDIR/$f" ]; then
+				echo "--- $f ---"
+				cat "$SYSDIR/$f" 2>/dev/null
+			fi
+		done
+	else
+		echo "(zx279201 miniolt sysfs not found)"
+	fi
+	for f in fttr_enable fttr_hairpin fttr_onu_mask fttr_up_hw fttr_up_hw_active; do
+		p="/sys/class/net/fttr0/device/$f"
+		[ -r "$p" ] && printf '%s = %s\n' "$f" "$(cat "$p" 2>/dev/null)"
+	done
+	for n in fttr0 mini-olt lan1 lan2 lan3 lan4 br-lan; do
+		[ -d "/sys/class/net/$n" ] || continue
+		echo "--- netdev: $n ---"
+		ip -s link show dev "$n" 2>/dev/null | head -n 6
+	done
+	command -v bridge >/dev/null 2>&1 && { echo "--- bridge link ---"; bridge link show 2>/dev/null || true; }
+
+	section "5. zte-fttrd ubus & zte-miniolt-ctl"
+	if command -v ubus >/dev/null 2>&1; then
+		ubus -t 3 call zte.fttr status 2>&1 || echo "(ubus zte.fttr not responding)"
+	fi
+	if command -v zte-miniolt-ctl >/dev/null 2>&1; then
+		zte-miniolt-ctl status 2>&1 || true
+		zte-miniolt-ctl counters 2>&1 || true
+	fi
+
+	section "6. Optical / Calibration Files"
+	ls -la /tmp/run/ /etc/zte/ /lib/firmware/zte/ 2>/dev/null | head -n 60
+	if command -v zte-ponctl >/dev/null 2>&1; then
+		zte-ponctl status 2>&1 || true
+	fi
+
+	section "7. I2C Buses"
+	for d in /sys/bus/i2c/devices/i2c-*; do
+		[ -r "$d/name" ] && printf '%s: %s (of=%s)\n' "$(basename "$d")" "$(cat "$d/name" 2>/dev/null)" "$(tr -d '\0' < "$d/of_node/name" 2>/dev/null || echo -)"
+	done
+
+	section "8. ZFP Quick Selftest"
+	if command -v zwrt-ppu-selftest >/dev/null 2>&1; then
+		zwrt-ppu-selftest --quick 2>&1 || true
+	fi
+
+	section "9. Recent FTTR / PON / ZMesh Logs"
+	logread 2>/dev/null | grep -iE 'fttr|zx279201|ux3326|miniolt|omci|roompon|zmesh|loid|dba|ploam|drift|rogue' | tail -n 120 || true
+
+	section "10. Kernel dmesg (filtered)"
+	dmesg 2>/dev/null | grep -iE 'fttr|zx279201|ux3326|miniolt|omci|i2c-gpio|nppt|xmac|pon|mt7915|pcie|woe|warn|error|fail' | tail -n 100 || true
+}
+
+fttr_probe_i2c() {
+	if ! command -v i2cdetect >/dev/null 2>&1; then
+		echo "i2cdetect not installed" >&2
+		exit 1
+	fi
+	i2cdetect -l
+	BUS="$(find_fttr_i2c_num || true)"
+	if [ -n "$BUS" ]; then
+		echo "=== Scanning FTTR I2C bus i2c-$BUS (read-only -r) ==="
+		i2cdetect -y -r "$BUS"
+	else
+		echo "Could not auto-detect fttr I2C bus; run: i2cdetect -y -r <bus_num>" >&2
+	fi
+}
+
+fttr_hw_diag() {
+	if pidof zte-fttrd >/dev/null 2>&1; then
+		if [ "$1" = "--force-stop" ]; then
+			echo "Stopping zte-fttrd temporarily for direct register/BoB diag..."
+			/etc/init.d/zte-fttrd stop
+		else
+			echo "zte-fttrd is currently running. Stop it first or run: fttr-debug hw-diag --force-stop" >&2
+			exit 1
+		fi
+	fi
+	echo "=== zte-fttrd --bob-check ==="
+	zte-fttrd --bob-check 2>&1 || true
+	echo "=== zte-fttrd --diag ==="
+	zte-fttrd --diag 2>&1 || true
+}
+
+fttr_capture() {
+	IFACE="${1:-mini-olt}"
+	SECS="${2:-30}"
+	OUT="/tmp/fttr-${IFACE}-$(date '+%Y%m%d-%H%M%S').pcap"
+	if ! command -v tcpdump >/dev/null 2>&1; then
+		echo "tcpdump not installed" >&2
+		exit 1
+	fi
+	echo "Capturing on $IFACE for ${SECS}s -> $OUT ..."
+	if [ "$IFACE" = "br-lan" ]; then
+		timeout "$SECS" tcpdump -i "$IFACE" -s 0 -w "$OUT" 'port 23002 or port 23003 or ether proto 0x88b5' || true
+	else
+		timeout "$SECS" tcpdump -i "$IFACE" -s 0 -w "$OUT" || true
+	fi
+	ls -lh "$OUT"
+}
+
+fttr_watch() {
+	while true; do
+		clear 2>/dev/null || printf '\n\n'
+		date '+%Y-%m-%d %H:%M:%S'
+		echo "--- ubus zte.fttr status ---"
+		ubus -t 2 call zte.fttr status 2>&1 || true
+		echo "--- netdev counters ---"
+		for n in fttr0 mini-olt; do
+			[ -r "/sys/class/net/$n/statistics/rx_packets" ] || continue
+			printf '%s: rx_pkt=%s tx_pkt=%s rx_err=%s tx_err=%s rx_drop=%s tx_drop=%s\n' \
+				"$n" \
+				"$(cat /sys/class/net/$n/statistics/rx_packets)" \
+				"$(cat /sys/class/net/$n/statistics/tx_packets)" \
+				"$(cat /sys/class/net/$n/statistics/rx_errors)" \
+				"$(cat /sys/class/net/$n/statistics/tx_errors)" \
+				"$(cat /sys/class/net/$n/statistics/rx_dropped)" \
+				"$(cat /sys/class/net/$n/statistics/tx_dropped)"
+		done
+		echo "--- last 10 fttr log lines ---"
+		logread 2>/dev/null | grep -iE 'fttr|omci|roompon|dba|ploam|drift' | tail -n 10 || true
+		sleep 2
+	done
+}
+
+case "${1:-status}" in
+	status)
+		fttr_status
+		;;
+	bundle)
+		OUT="/tmp/fttr-diag-$(date '+%Y%m%d-%H%M%S').txt"
+		fttr_status > "$OUT" 2>&1
+		echo "Saved diagnostic bundle to: $OUT"
+		ls -lh "$OUT"
+		;;
+	probe-i2c)
+		fttr_probe_i2c
+		;;
+	hw-diag)
+		fttr_hw_diag "$2"
+		;;
+	capture)
+		fttr_capture "$2" "$3"
+		;;
+	watch)
+		fttr_watch
+		;;
+	rescan)
+		ubus call zte.fttr action '{"cmd":"rescan"}'
+		;;
+	reauth)
+		ubus call zte.fttr action '{"cmd":"reauth"}'
+		;;
+	dba-static)
+		ubus call zte.fttr action '{"cmd":"dba_static"}'
+		;;
+	*)
+		cat <<'EOF'
+Usage: fttr-debug <command>
+  status              Dump full read-only FTTR/PON/ZMesh status & logs (default)
+  bundle              Save status report to /tmp/fttr-diag-<timestamp>.txt
+  probe-i2c           List I2C buses and safely scan the FTTR BoB I2C bus
+  hw-diag [--force-stop]  Run zte-fttrd --bob-check and --diag (requires daemon stopped)
+  capture [iface] [sec]   Capture pcap with tcpdump (default: mini-olt 30s; br-lan filters RoomPON+OMCI)
+  watch               Live refresh of FTTR status, counters, and logs
+  rescan              Trigger ubus zte.fttr action rescan
+  reauth              Trigger ubus zte.fttr action reauth
+  dba-static          Switch HW DBA back to static mode via ubus
+EOF
+		exit 1
+		;;
+esac
