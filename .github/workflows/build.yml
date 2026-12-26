@@ -14,9 +14,9 @@ on:
         default: false
         type: boolean
   schedule:
-    # 10:00 and 22:00 Asia/Shanghai
-    - cron: '0 2 * * *'
-    - cron: '0 14 * * *'
+    # 08:00 and 20:00 Asia/Shanghai
+    - cron: '0 0 * * *'
+    - cron: '0 12 * * *'
 
 permissions:
   contents: write
