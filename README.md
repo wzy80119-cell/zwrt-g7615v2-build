@@ -10,6 +10,7 @@ GitHub Actions 编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT)（ImmortalWr
 - 根目录 overlay：`files/` 编译前拷入 `ZWRT/files/`
   - `usr/sbin/fttr-debug`：FTTR/PON 只读诊断脚本（status/bundle/watch/probe-i2c/hw-diag/capture）
   - `etc/uci-defaults/99-fttr-debug-defaults`：`system.log_size` 128 → 1024 KiB
+  - `etc/uci-defaults/99-zz-g7615v2-router-defaults`：首次开机默认配置为路由器模式（lan1=WAN，LAN 192.168.100.1/24 + IPv6 PD /64，DHCPv4/v6/RA，WiFi `7615_2.4G`/`7615_5G` 密码 `pp999999`，prplMesh/EasyMesh 自动组网关闭，root 密码 `password`）；保留配置升级时不覆盖
 - initramfs：构建后由 `scripts/patch_initramfs_init.py` 改写 FIT 里的 `/init` 为最小 `exec /sbin/init`（512 MiB 板子上原版 tmpfs 拷贝会 OOM），并重算 crc32/sha1/sha256；原版保留为 `*.unpatched.itb`
 - 产物：Actions artifact `zwrt-g7615v2-firmware` 与 Release `g7615v2-build-<run>`
   - `zwrt-zte-zx279133-zte_g7615v2-initramfs.itb`：已补 `/init`，可直接 TTL + TFTP 内存启动

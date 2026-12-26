@@ -1,0 +1,168 @@
+#!/bin/sh
+# First-boot defaults matching the configured G7615V2 normal-router state:
+#   lan1 = WAN (DHCPv4 + DHCPv6), br-lan = fttr0/lan2/lan3/lan4 at
+#   192.168.100.1/24 with IPv6 PD /64 and DHCPv4/DHCPv6/RA on LAN,
+#   prplMesh/EasyMesh auto-adopt disabled, WiFi 7615_2.4G / 7615_5G (WPA2).
+# Only applied to a pristine factory configuration; kept configs are untouched.
+
+if uci -q get network.wan >/dev/null 2>&1 || \
+   [ "$(uci -q get network.lan.ipaddr)" != "192.168.1.1" ]; then
+	exit 0
+fi
+
+# --- network: lan1 becomes WAN, remaining ports stay in br-lan ---------------
+br=""
+for sec in $(uci -q show network | sed -n 's/^\(network\.[^.=]*\)=device$/\1/p'); do
+	if [ "$(uci -q get "$sec.name")" = "br-lan" ]; then
+		br="$sec"
+		break
+	fi
+done
+if [ -n "$br" ]; then
+	uci -q delete "$br.ports"
+	for port in fttr0 lan2 lan3 lan4; do
+		uci -q add_list "$br.ports=$port"
+	done
+fi
+
+uci -q batch <<-EOF
+set network.lan.device='br-lan'
+set network.lan.proto='static'
+set network.lan.auto='1'
+set network.lan.ipaddr='192.168.100.1'
+set network.lan.netmask='255.255.255.0'
+set network.lan.ip6assign='64'
+set network.wan='interface'
+set network.wan.device='lan1'
+set network.wan.proto='dhcp'
+set network.wan6='interface'
+set network.wan6.device='lan1'
+set network.wan6.proto='dhcpv6'
+delete network.globals.ula_prefix
+commit network
+EOF
+
+# --- dhcp: DHCPv4 + DHCPv6 + RA with managed/other flags on LAN -------------
+uci -q batch <<-EOF
+delete dhcp.lan.ra_flags
+set dhcp.lan.dhcpv4='server'
+set dhcp.lan.dhcpv6='server'
+set dhcp.lan.ra='server'
+add_list dhcp.lan.ra_flags='managed-config'
+add_list dhcp.lan.ra_flags='other-config'
+commit dhcp
+EOF
+
+# --- wireless: SSID / WPA2 key ----------------------------------------------
+for sec in $(uci -q show wireless | sed -n 's/^\(wireless\.[^.=]*\)=wifi-iface$/\1/p'); do
+	dev="$(uci -q get "$sec.device")"
+	band="$(uci -q get "wireless.$dev.band")"
+	case "$band" in
+	2g) ssid='7615_2.4G' ;;
+	5g) ssid='7615_5G' ;;
+	*) continue ;;
+	esac
+	uci -q set "$sec.ssid=$ssid"
+	uci -q set "$sec.encryption=psk2"
+	uci -q set "$sec.key=pp999999"
+done
+[ -f /etc/config/wireless ] && uci -q commit wireless
+
+# --- firewall: match current ACCEPT policies and WAN zone membership --------
+defaults_sec="$(uci -q show firewall | sed -n 's/^\(firewall\.[^.=]*\)=defaults$/\1/p' | head -n 1)"
+wan_sec=""
+for sec in $(uci -q show firewall | sed -n 's/^\(firewall\.[^.=]*\)=zone$/\1/p'); do
+	if [ "$(uci -q get "$sec.name")" = "wan" ]; then
+		wan_sec="$sec"
+		break
+	fi
+done
+if [ -n "$defaults_sec" ]; then
+	uci -q delete "$defaults_sec.syn_flood"
+	uci -q delete "$defaults_sec.fullcone6"
+	uci -q set "$defaults_sec.input=ACCEPT"
+	uci -q set "$defaults_sec.output=ACCEPT"
+	uci -q set "$defaults_sec.forward=ACCEPT"
+	uci -q set "$defaults_sec.flow_offloading=1"
+	uci -q set "$defaults_sec.flow_offloading_hw=1"
+	uci -q set "$defaults_sec.fullcone=1"
+	uci -q set "$defaults_sec.synflood_protect=1"
+	uci -q set "$defaults_sec.tcpcca=cubic"
+fi
+if [ -n "$wan_sec" ]; then
+	uci -q delete "$wan_sec.network"
+	uci -q add_list "$wan_sec.network=wan6"
+	uci -q add_list "$wan_sec.network=wan"
+	uci -q set "$wan_sec.input=ACCEPT"
+	uci -q set "$wan_sec.output=ACCEPT"
+	uci -q set "$wan_sec.forward=ACCEPT"
+	uci -q set "$wan_sec.masq=1"
+	uci -q set "$wan_sec.mtu_fix=1"
+fi
+uci -q commit firewall
+
+# --- dropbear: listen without an interface binding (as configured) ----------
+if uci -q get dropbear.main >/dev/null 2>&1; then
+	uci -q delete dropbear.main.Interface
+	uci -q set dropbear.main.enable='1'
+	uci -q set dropbear.main.PasswordAuth='on'
+	uci -q set dropbear.main.RootPasswordAuth='on'
+	uci -q set dropbear.main.Port='22'
+	uci -q commit dropbear
+fi
+
+# --- prplMesh/EasyMesh: disable auto-adopt ----------------------------------
+if uci -q get prplmesh.config >/dev/null 2>&1; then
+	uci -q batch <<-EOF
+set prplmesh.config.enabled='0'
+set prplmesh.config.auto_adopt='0'
+set prplmesh.config.auto_adopt_state='disabled'
+delete prplmesh.config.orig_lan_ports
+delete prplmesh.config.orig_wan_dev
+set prplmesh.config.management_mode='Multi-AP-Agent'
+set prplmesh.config.onboarding='1'
+set prplmesh.config.master='0'
+set prplmesh.config.gateway='0'
+set prplmesh.config.use_explicit_bss_profiles='0'
+set prplmesh.config.operating_mode='WDS-Repeater'
+set prplmesh.config.ssid='prplMesh-Agent'
+set prplmesh.config.key_passphrase='12345678'
+delete prplmesh.main_24_5.ssid
+delete prplmesh.main_24_5.key
+delete prplmesh.main_6
+commit prplmesh
+EOF
+fi
+/etc/init.d/prplmesh-auto-adopt stop 2>/dev/null
+/etc/init.d/prplmesh-auto-adopt disable 2>/dev/null
+/etc/init.d/prplmesh stop 2>/dev/null
+/etc/init.d/prplmesh disable 2>/dev/null
+
+# --- UPnP: enabled, no legacy NAT-PMP/UPnP/stun options ---------------------
+if uci -q get upnpd.config >/dev/null 2>&1; then
+	uci -q batch <<-EOF
+set upnpd.config.enabled='1'
+set upnpd.config.uuid='72029c24-9efd-4f94-a5e0-bd84c79dc469'
+delete upnpd.config.enable_natpmp
+delete upnpd.config.enable_upnp
+delete upnpd.config.secure_mode
+delete upnpd.config.log_output
+delete upnpd.config.use_stun
+delete upnpd.config.stun_host
+delete upnpd.config.stun_port
+commit upnpd
+EOF
+fi
+
+# --- PON optical mode (not used for WAN, keep configured value) -------------
+if uci -q get pon.main >/dev/null 2>&1; then
+	uci -q set pon.main.mode='xgpon'
+	uci -q commit pon
+fi
+
+# --- root password hash (current router login) ------------------------------
+if grep -q '^root::' /etc/shadow 2>/dev/null; then
+	sed -i 's|^root::|root:$5$UOUGugsfzpoZJ0ZG$wOdE/mBG0jCxtcJ.v8AhorR2BKqfm5gdaH9u9eyohJ1:|' /etc/shadow
+fi
+
+exit 0
