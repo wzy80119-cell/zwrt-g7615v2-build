@@ -3,7 +3,7 @@
 GitHub Actions 编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT)（ImmortalWrt 25.12 / Linux 7.3.10）的 `zte_g7615v2`（联通 G7615V2，vid=77）固件。
 
 - 源码提交：`.zwrt-ref`（当前 `f12059ad47530a5c5143e840709e780cfb5a37b4`，next 分支）
-- 触发：push 到 `main`，或 Actions → *Build ZWRT G7615V2* → Run workflow
+- 触发：push 到 `main`（仅 `.github/`、`README.md` 除外）、Actions 手动，或每天 **10:00 / 22:00（北京时间）** 定时检查 fxfall/ZWRT `next`；有新提交时用新版本编译，成功后自动把 `.zwrt-ref` 更新为该提交
 - 配置：`config/base.config`（target）+ `config/extras.config`（包）
   - PassWall(+Hysteria)、iStore、UPnP、WOL、DDNS（阿里/CF/DNSPod/华为云）、DiskMan、zh-cn
   - 诊断/终端：ttyd + LuCI、iperf3、htop、conntrack、lsof、strace、screen、uboot-envtools

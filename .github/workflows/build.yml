@@ -3,7 +3,14 @@ name: Build ZWRT G7615V2
 on:
   push:
     branches: [ main ]
+    paths-ignore:
+      - '.github/**'
+      - 'README.md'
   workflow_dispatch:
+  schedule:
+    # 10:00 and 22:00 Asia/Shanghai
+    - cron: '0 2 * * *'
+    - cron: '0 14 * * *'
 
 permissions:
   contents: write
@@ -12,9 +19,51 @@ env:
   ZWRT_REPO: https://github.com/fxfall/ZWRT.git
 
 jobs:
+  check:
+    runs-on: ubuntu-22.04
+    outputs:
+      build: ${{ steps.detect.outputs.build }}
+      ref: ${{ steps.detect.outputs.ref }}
+    steps:
+      - name: Checkout build repo
+        uses: actions/checkout@v4
+
+      - name: Check upstream ZWRT
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          pinned=$(tr -d ' \t\r\n' < .zwrt-ref)
+          echo "pinned=$pinned"
+          if [ "$EVENT_NAME" != "schedule" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "ref=$pinned" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          latest=$(git ls-remote https://github.com/fxfall/ZWRT.git refs/heads/next | awk '{print $1}')
+          echo "upstream next=$latest"
+          if [ "${#latest}" -ne 40 ]; then
+            echo "ERROR: failed to resolve upstream next" >&2
+            exit 1
+          fi
+          if [ "$latest" = "$pinned" ]; then
+            echo "No upstream update ($pinned); skipping build."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "ref=$pinned" >> "$GITHUB_OUTPUT"
+          else
+            echo "Upstream update: $pinned -> $latest"
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "ref=$latest" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 350
+    env:
+      ZWRT_REF: ${{ needs.check.outputs.ref }}
 
     steps:
       - name: Checkout build repo
@@ -31,7 +80,6 @@ jobs:
       - name: Clone ZWRT
         run: |
           set -euo pipefail
-          ZWRT_REF=$(tr -d ' \t\r\n' < .zwrt-ref)
           echo "ZWRT_REF=$ZWRT_REF"
           test "${#ZWRT_REF}" -eq 40
           git init ZWRT
@@ -189,8 +237,26 @@ jobs:
         run: |
           set -euo pipefail
           tag="g7615v2-build-${{ github.run_number }}"
-          ref=$(tr -d ' \t\r\n' < .zwrt-ref)
+          ref="$ZWRT_REF"
           gh release create "$tag" release/* \
             --repo "${GITHUB_REPOSITORY}" \
             --title "ZWRT zte_g7615v2 build ${{ github.run_number }} (${ref:0:7})" \
-            --notes "Cloud build of fxfall/ZWRT @ ${ref} for ZTE ZXHN G7615V2 (Unicom vid=77). Extras: PassWall(+Hysteria), iStore, UPnP, WOL, DDNS, DiskMan, zh-cn UI, ttyd, diagnostics (iperf3/htop/conntrack/lsof/strace/screen/uboot-envtools); overlay: fttr-debug, log_size=1024. initramfs.itb has the minimal /init baked in for 512 MiB TFTP RAM boot (original kept as *.unpatched.itb); squashfs-sysupgrade.bin = persistent flash image."
+            --notes "Cloud build of fxfall/ZWRT @ ${ref} for ZTE ZXHN G7615V2 (Unicom vid=77). Extras: PassWall(+Hysteria), iStore, UPnP, WOL, DDNS, DiskMan, zh-cn UI, ttyd, diagnostics (iperf3/htop/conntrack/lsof/strace/screen/uboot-envtools); overlay: fttr-debug, log_size=1024, router first-boot defaults (lan1 WAN, LAN 192.168.100.1/24, WiFi 7615_2.4G/7615_5G psk pp999999, root password). initramfs.itb has the minimal /init baked in for 512 MiB TFTP RAM boot (original kept as *.unpatched.itb); squashfs-sysupgrade.bin = persistent flash image."
+
+      - name: Record pinned upstream ref
+        if: success() && needs.check.outputs.ref != ''
+        env:
+          NEW_REF: ${{ needs.check.outputs.ref }}
+        run: |
+          set -euo pipefail
+          cur=$(tr -d ' \t\r\n' < .zwrt-ref)
+          if [ "$cur" = "$NEW_REF" ]; then
+            echo "Pinned ref already at $NEW_REF"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          printf '%s\n' "$NEW_REF" > .zwrt-ref
+          git add .zwrt-ref
+          git commit -m "zwrt: update upstream ref to ${NEW_REF:0:7}"
+          git push origin HEAD:main
