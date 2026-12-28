@@ -15,7 +15,8 @@ GitHub Actions 编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT)（ImmortalWr
 - 根目录 overlay：`files/` 编译前拷入 `ZWRT/files/`（两台设备共用）
   - `usr/sbin/fttr-debug`：FTTR/PON 只读诊断脚本（status/bundle/watch/probe-i2c/hw-diag/capture）
   - `etc/uci-defaults/99-fttr-debug-defaults`：`system.log_size` 128 → 1024 KiB
-  - `etc/uci-defaults/99-zz-g7615v2-router-defaults`：仅 `zte,g7615v2` 生效，首次开机默认配置为路由器模式（lan1=WAN，LAN 192.168.100.1/24 + IPv6 PD /64，DHCPv4/v6/RA，WiFi `7615_2.4G`/`7615_5G` 密码 `pp999999`，prplMesh/EasyMesh 自动组网关闭，root 密码 `password`）；保留配置升级时不覆盖；F7610UV3 保留上游 ONU 默认配置（LAN `192.168.1.1/24`，root 初始密码为空）
+  - `etc/uci-defaults/99-zz-zte-router-defaults`：`zte,g7615v2` 与 `zte,f7610uv3` 首次开机均套用同一套路由器默认配置（lan1=WAN，LAN 192.168.100.1/24 + IPv6 PD /64，DHCPv4/v6/RA，WiFi `7615_2.4G`/`7615_5G` 密码 `pp999999`，prplMesh/EasyMesh 自动组网关闭，root 密码 `password`）；br-lan 端口按硬件分别为 G7615V2 `fttr0 lan2 lan3 lan4`、F7610UV3 `lan2 lan3 lan4`；保留配置升级时不覆盖
+  - `config/extras.config` 里的插件（PassWall+Hysteria、iStore、UPnP、WOL、DDNS、DiskMan、ttyd、iperf3/htop/conntrack/lsof/strace/screen 等）对两台设备共用；G7615V2 额外带硬件专属的 `kmod-zte-zx279201` / `zte-fttrd` / `luci-app-zte-fttr`
 - 板级 overlay：`zwrt-overlay/` 编译前拷入 `ZWRT/`，按上游“Add 2 Files & Run”规则只补两个 drop-in 文件（无需改上游 Makefile/Config.in/CI）：
   - `target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-f7610uv3.dts`：F7610UV3 设备树（上游 DTS Makefile 自动编译 `*.dts`）
   - `target/linux/zte/image/boards/community/zte_f7610uv3.mk`：F7610UV3 镜像/包定义，复用 `$(Device/zte-xgpon-onu-nand-ubi)`（上游 image Makefile 自动包含 `image/boards/community/*.mk`）

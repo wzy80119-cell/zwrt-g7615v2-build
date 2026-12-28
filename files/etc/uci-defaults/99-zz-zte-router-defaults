@@ -1,13 +1,23 @@
 #!/bin/sh
-# First-boot defaults matching the configured G7615V2 normal-router state:
-#   lan1 = WAN (DHCPv4 + DHCPv6), br-lan = fttr0/lan2/lan3/lan4 at
-#   192.168.100.1/24 with IPv6 PD /64 and DHCPv4/DHCPv6/RA on LAN,
-#   prplMesh/EasyMesh auto-adopt disabled, WiFi 7615_2.4G / 7615_5G (WPA2).
+# First-boot defaults matching the configured normal-router state for both
+# ZTE boards:
+#   lan1 = WAN (DHCPv4 + DHCPv6), br-lan at 192.168.100.1/24 with IPv6 PD /64
+#   and DHCPv4/DHCPv6/RA on LAN, prplMesh/EasyMesh auto-adopt disabled,
+#   WiFi 7615_2.4G / 7615_5G (WPA2).
+#   G7615V2 br-lan: fttr0 lan2 lan3 lan4
+#   F7610UV3 br-lan: lan2 lan3 lan4
 # Only applied to a pristine factory configuration; kept configs are untouched.
 
 case "$(board_name)" in
-zte,g7615v2) ;;
-*) exit 0 ;;
+zte,g7615v2)
+	lan_ports="fttr0 lan2 lan3 lan4"
+	;;
+zte,f7610uv3)
+	lan_ports="lan2 lan3 lan4"
+	;;
+*)
+	exit 0
+	;;
 esac
 
 if uci -q get network.wan >/dev/null 2>&1 || \
@@ -25,7 +35,7 @@ for sec in $(uci -q show network | sed -n 's/^\(network\.[^.=]*\)=device$/\1/p')
 done
 if [ -n "$br" ]; then
 	uci -q delete "$br.ports"
-	for port in fttr0 lan2 lan3 lan4; do
+	for port in $lan_ports; do
 		uci -q add_list "$br.ports=$port"
 	done
 fi
