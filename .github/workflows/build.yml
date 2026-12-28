@@ -17,6 +17,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: zwrt-g7615v2-build
+  cancel-in-progress: false
+
 env:
   ZWRT_REPO: https://github.com/fxfall/ZWRT.git
 
