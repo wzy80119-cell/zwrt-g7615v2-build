@@ -172,6 +172,11 @@ jobs:
           cp -a zwrt-overlay/. ZWRT/
           test -f ZWRT/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-f7610uv3.dts
           test -f ZWRT/target/linux/zte/image/boards/community/zte_f7610uv3.mk
+          # feeds install already ran prepare-tmpinfo before the overlay was
+          # copied, and scan.mk does not track boards/community/*.mk; drop the
+          # cached ZTE target metadata so make defconfig rescans the new board.
+          rm -f ZWRT/tmp/.targetinfo ZWRT/tmp/.config-target.in \
+            ZWRT/tmp/info/.targetinfo-*zte*
           test -n "$VERSION"
           {
             cat config/base.config config/extras.config
