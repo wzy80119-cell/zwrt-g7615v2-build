@@ -3,17 +3,21 @@
 # ZTE boards:
 #   lan1 = WAN (DHCPv4 + DHCPv6), br-lan at 192.168.100.1/24 with IPv6 PD /64
 #   and DHCPv4/DHCPv6/RA on LAN, prplMesh/EasyMesh auto-adopt disabled,
-#   WiFi 7615_2.4G / 7615_5G (WPA2).
-#   G7615V2 br-lan: fttr0 lan2 lan3 lan4
-#   F7610UV3 br-lan: lan2 lan3 lan4
+#   WiFi WPA2.
+#   G7615V2 br-lan: fttr0 lan2 lan3 lan4, SSID 7615_2.4G / 7615_5G
+#   F7610UV3 br-lan: lan2 lan3 lan4, SSID 7610_2.4G / 7610_5G
 # Only applied to a pristine factory configuration; kept configs are untouched.
 
 case "$(board_name)" in
 zte,g7615v2)
 	lan_ports="fttr0 lan2 lan3 lan4"
+	ssid_2g="7615_2.4G"
+	ssid_5g="7615_5G"
 	;;
 zte,f7610uv3)
 	lan_ports="lan2 lan3 lan4"
+	ssid_2g="7610_2.4G"
+	ssid_5g="7610_5G"
 	;;
 *)
 	exit 0
@@ -73,8 +77,8 @@ for sec in $(uci -q show wireless | sed -n 's/^\(wireless\.[^.=]*\)=wifi-iface$/
 	dev="$(uci -q get "$sec.device")"
 	band="$(uci -q get "wireless.$dev.band")"
 	case "$band" in
-	2g) ssid='7615_2.4G' ;;
-	5g) ssid='7615_5G' ;;
+	2g) ssid="$ssid_2g" ;;
+	5g) ssid="$ssid_5g" ;;
 	*) continue ;;
 	esac
 	uci -q set "$sec.ssid=$ssid"

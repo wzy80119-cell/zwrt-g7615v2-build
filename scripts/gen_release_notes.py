@@ -139,7 +139,7 @@ def main():
         "",
         "- 管理地址：`192.168.100.1/24`，开启 DHCPv4 / DHCPv6 / RA，IPv6 PD 前缀长度 `/64`",
         "- 网络接口：`lan1` 作为 WAN（DHCPv4 + DHCPv6）；LAN 桥：G7615V2 为 `fttr0 lan2 lan3 lan4`，F7610UV3 为 `lan2 lan3 lan4`",
-        "- WiFi：`7615_2.4G`（2.4GHz）/ `7615_5G`（5GHz），WPA2-PSK，密码 `pp999999`",
+        "- WiFi：G7615V2 为 `7615_2.4G` / `7615_5G`，F7610UV3 为 `7610_2.4G` / `7610_5G`；WPA2-PSK，密码 `pp999999`",
         "- 管理登录：`root` / `password`",
         "- prplMesh / EasyMesh 自动组网默认关闭；保留配置升级（`sysupgrade`）不会覆盖现有配置",
         "",
