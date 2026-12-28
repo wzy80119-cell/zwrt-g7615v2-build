@@ -1,4 +1,4 @@
-name: Build ZWRT G7615V2
+name: Build ZWRT G7615V2 + F7610UV3
 
 on:
   push:
@@ -160,7 +160,7 @@ jobs:
           ./scripts/feeds install -a
           ./scripts/feeds install -d y -p istore luci-app-store
 
-      - name: Configure for zte_g7615v2
+      - name: Configure for zte_g7615v2 and zte_f7610uv3
         run: |
           set -euo pipefail
           # Rootfs overlay (fttr-debug, uci-defaults); OpenWrt merges TOPDIR/files
@@ -168,6 +168,10 @@ jobs:
           cp -a files/. ZWRT/files/
           test -x ZWRT/files/usr/sbin/fttr-debug
           test -f ZWRT/files/etc/uci-defaults/99-fttr-debug-defaults
+          # Board overlay: two upstream drop-in files add F7610UV3 to target/linux/zte
+          cp -a zwrt-overlay/. ZWRT/
+          test -f ZWRT/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-f7610uv3.dts
+          test -f ZWRT/target/linux/zte/image/boards/community/zte_f7610uv3.mk
           test -n "$VERSION"
           {
             cat config/base.config config/extras.config
@@ -202,7 +206,9 @@ jobs:
               missing="$missing $sym"
             fi
           done < <(grep -E '^CONFIG_[A-Za-z0-9_]+=y$' "$GITHUB_WORKSPACE/config/extras.config" | cut -d= -f1)
-          for t in CONFIG_TARGET_zte CONFIG_TARGET_zte_zx279133 CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615v2; do
+          for t in CONFIG_TARGET_zte CONFIG_TARGET_zte_zx279133 \
+              CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615v2 \
+              CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7610uv3; do
             grep -q "^${t}=y" .config || missing="$missing $t"
           done
           if [ -n "$missing" ]; then
@@ -248,20 +254,31 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release
-          cp -v ZWRT/bin/targets/zte/zx279133/*g7615v2* release/
+          shopt -s nullglob
+          for dev in g7615v2 f7610uv3; do
+            files=(ZWRT/bin/targets/zte/zx279133/*${dev}*)
+            if [ "${#files[@]}" -eq 0 ]; then
+              echo "ERROR: no ${dev} firmware artifacts in ZWRT/bin/targets/zte/zx279133" >&2
+              ls -la ZWRT/bin/targets/zte/zx279133/ || true
+              exit 1
+            fi
+            cp -v "${files[@]}" release/
+            test -f "release/zwrt-zte-zx279133-zte_${dev}-initramfs.itb"
+            test -f "release/zwrt-zte-zx279133-zte_${dev}-squashfs-sysupgrade.bin"
+          done
           for f in config.buildinfo feeds.buildinfo version.buildinfo; do
             if [ -f "ZWRT/bin/targets/zte/zx279133/$f" ]; then
               cp -v "ZWRT/bin/targets/zte/zx279133/$f" release/
             fi
           done
-          itb=$(ls release/*-initramfs.itb)
-          test -f "$itb"
-          ls release/*sysupgrade.bin > /dev/null
           # Stock /init copies the whole rootfs into a tmpfs (OOM on 512 MiB).
           # Bake the minimal /init in and refresh FIT hashes; keep original.
-          python3 scripts/patch_initramfs_init.py "$itb" build-initramfs-fixed.itb | tee patch-initramfs.log
-          mv "$itb" "${itb%.itb}.unpatched.itb"
-          mv build-initramfs-fixed.itb "$itb"
+          : > patch-initramfs.log
+          for itb in release/*-initramfs.itb; do
+            python3 scripts/patch_initramfs_init.py "$itb" build-initramfs-fixed.itb | tee -a patch-initramfs.log
+            mv "$itb" "${itb%.itb}.unpatched.itb"
+            mv build-initramfs-fixed.itb "$itb"
+          done
           ls -la release/
 
       - name: Generate Chinese release notes
@@ -317,7 +334,7 @@ jobs:
           ref="$ZWRT_REF"
           gh release create "$tag" release/* \
             --repo "${GITHUB_REPOSITORY}" \
-            --title "ZWRT G7615V2 ${VERSION} (${ref:0:7})" \
+            --title "ZWRT G7615V2 + F7610UV3 ${VERSION} (${ref:0:7})" \
             --notes-file release/RELEASE_NOTES.md
 
       - name: Record pinned upstream ref

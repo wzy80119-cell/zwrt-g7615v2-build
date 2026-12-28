@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+/*
+ * Device Tree for ZTE ZXHN F7610UV3 (HW V3.0, vid=0x53)
+ *
+ *  - SoC:      ZTE ZXIC ZX279133 (133s, dual Cortex-A53), ttyAMA0 @ 115200
+ *  - Memory:   512 MiB DDR @ 0x80000000
+ *                * 0x8f800000..0x8fa00000  ipsec_reserved    2 MiB (BTTL SEC)
+ *                * 0x93000000..0x95000000  woe_ddr_reserved 32 MiB (Wi-Fi WOE offload)
+ *                * 0x9ff70000..0xa0000000  secmon_reserved 576 KiB (EL3 patch=9ff70000)
+ *  - Flash:    256 MiB SPI-NAND on &spifc (128 KiB eraseblock). Layout:
+ *                0x00000000..0x00300000  u-boot          3 MiB (RO)
+ *                0x00300000..0x00500000  others          2 MiB (RO)
+ *                0x00500000..0x00700000  parameter tags  2 MiB (RO)
+ *                0x00700000..0x00900000  wlan            2 MiB (RO)
+ *                0x00900000..0x01100000  usercfg         8 MiB (RO)
+ *                0x01100000..0x01700000  middle          6 MiB (RO)
+ *                0x01700000..0x02700000  kernel         16 MiB (bare FIT)
+ *                0x02700000..0x10000000  ubi           217 MiB (linux,ubi: rootfs + rootfs_data)
+ *  - Ethernet: 4x 1GbE internal GE PHYs 0xa..0xd (@ MDIO0 -> lan1..lan4),
+ *              no external 2.5G PHY.
+ *  - Upstream PON: multi-protocol XG-PON/GPON/XGS-PON/1G-EPON/10G-EPON on
+ *              I2C1 pads gpio0.9 (SCL) / gpio0.10 (SDA).
+ *  - USB:      dual xHCI (&usb2 and &usb3)
+ *  - Wi-Fi:    MediaTek MT7916 Wi-Fi 6 DBDC on PCIe0/PCIe1 with 32 MiB WOE.
+ *  - Front panel: POWER, PON, LOS, WLAN, WPS, USB1/USB2 and LAN1..LAN4 LEDs;
+ *              reset and WPS buttons.
+ */
+/dts-v1/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/leds/common.h>
+#include "zx279133-xgpon-onu.dtsi"
+
+/ {
+	model = "ZTE ZXHN F7610UV3";
+	compatible = "zte,f7610uv3", "zte,zxhn-f7610uv3", "zte,zx279133";
+
+	aliases {
+		led-boot = &led_power;
+		led-failsafe = &led_power;
+		led-running = &led_power;
+		led-upgrade = &led_power;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		led-lan1 {
+			color = <LED_COLOR_ID_GREEN>;
+			function = "lan1";
+			gpios = <&gpio4 2 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+
+		led-lan2 {
+			color = <LED_COLOR_ID_GREEN>;
+			function = "lan2";
+			gpios = <&gpio4 3 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+
+		led-lan3 {
+			color = <LED_COLOR_ID_GREEN>;
+			function = "lan3";
+			gpios = <&gpio4 4 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+
+		led-lan4 {
+			color = <LED_COLOR_ID_GREEN>;
+			function = "lan4";
+			gpios = <&gpio4 5 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+
+		led-wps {
+			color = <LED_COLOR_ID_GREEN>;
+			function = "wps";
+			gpios = <&gpio1 13 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+
+		led_power: led-power {
+			color = <LED_COLOR_ID_GREEN>;
+			function = "power";
+			gpios = <&gpio0 1 GPIO_ACTIVE_LOW>;
+			default-state = "on";
+		};
+
+		led-pon {
+			color = <LED_COLOR_ID_GREEN>;
+			function = "pon";
+			gpios = <&gpio1 7 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+
+		led-los {
+			color = <LED_COLOR_ID_RED>;
+			function = "los";
+			gpios = <&gpio0 5 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+
+		led-wlan {
+			color = <LED_COLOR_ID_GREEN>;
+			function = "wlan";
+			gpios = <&gpio0 2 GPIO_ACTIVE_LOW>;
+			linux,default-trigger = "phy0tpt";
+			default-state = "off";
+		};
+
+		led-usb1 {
+			color = <LED_COLOR_ID_GREEN>;
+			function = "usb1";
+			gpios = <&gpio0 13 GPIO_ACTIVE_LOW>;
+			linux,default-trigger = "usbport";
+			trigger-sources = <&usb3_port1>;
+			default-state = "off";
+		};
+
+		led-usb2 {
+			color = <LED_COLOR_ID_GREEN>;
+			function = "usb2";
+			gpios = <&gpio0 6 GPIO_ACTIVE_LOW>;
+			linux,default-trigger = "usbport";
+			trigger-sources = <&usb2_port1>;
+			default-state = "off";
+		};
+	};
+
+	keys {
+		compatible = "gpio-keys";
+
+		button-reset {
+			label = "reset";
+			gpios = <&gpio0 0 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_RESTART>;
+			debounce-interval = <60>;
+		};
+
+		button-wps {
+			label = "wps";
+			gpios = <&gpio1 14 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_WPS_BUTTON>;
+			debounce-interval = <60>;
+		};
+	};
+
+	reserved-memory {
+		woe_ddr_reserved: buffer@93000000 {
+			reg = <0x0 0x93000000 0x0 0x02000000>;
+			no-map;
+		};
+
+		secmon_reserved: buffer@9ff70000 {
+			reg = <0x0 0x9ff70000 0x0 0x00090000>;
+			no-map;
+		};
+	};
+
+	soc {
+		bdinfo@0 {
+			compatible = "zxic,zx279133-board", "zxic,zx-board";
+			board_info_id = <0x53>;
+			board_info_name = "F7610UV3", "V3.0";
+			outerphy_desc_name = "", "phy_RTL8226", "";
+		};
+	};
+};
+
+&pinctrl {
+	zte,pad-cfg = <0x6c 0x228a2890>;
+};
+
+&pwm_pins {
+	pins = "p0-13";
+};
+
+&pon_i2c {
+	scl-gpios = <&gpio0 9 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+	sda-gpios = <&gpio0 10 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+};
+
+&usb2 {
+	status = "okay";
+};
+
+&mdio0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&mdio0_pins>;
+
+	phy_a: ethernet-phy@a {
+		compatible = "ethernet-phy-ieee802.3-c22";
+		reg = <0xa>;
+	};
+};
+
+&mdio1 {
+	status = "disabled";
+};
+
+&nppt {
+	label = "eth0";
+	phy-mode = "10gbase-r";
+
+	fixed-link {
+		speed = <10000>;
+		full-duplex;
+	};
+};
+
+&direct_ge_ports {
+	port@0 {
+		reg = <0>;
+		phy-handle = <&phy_a>;
+		phy-mode = "gmii";
+		label = "lan1";
+	};
+
+	port@1 {
+		label = "lan2";
+	};
+
+	port@2 {
+		label = "lan3";
+	};
+
+	port@3 {
+		label = "lan4";
+	};
+};
+
+&pon_port {
+	txp-gpios = <&gpio2 2 GPIO_ACTIVE_LOW>;
+};
+
+&spifc {
+	spi-max-frequency = <50000000>;
+	status = "okay";
+
+	flash@0 {
+		compatible = "spi-nand";
+		reg = <0>;
+		partitions-only;
+		spi-max-frequency = <50000000>;
+		spi-tx-bus-width = <1>;
+		spi-rx-bus-width = <1>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "u-boot";
+				reg = <0x00000000 0x00300000>;
+				read-only;
+			};
+
+			partition@300000 {
+				label = "others";
+				reg = <0x00300000 0x00200000>;
+				read-only;
+			};
+
+			partition@500000 {
+				label = "parameter tags";
+				reg = <0x00500000 0x00200000>;
+				read-only;
+			};
+
+			partition@700000 {
+				label = "wlan";
+				reg = <0x00700000 0x00200000>;
+				read-only;
+			};
+
+			partition@900000 {
+				label = "usercfg";
+				reg = <0x00900000 0x00800000>;
+				read-only;
+			};
+
+			partition@1100000 {
+				label = "middle";
+				reg = <0x01100000 0x00600000>;
+				read-only;
+			};
+
+			partition@1700000 {
+				label = "kernel";
+				reg = <0x01700000 0x01000000>;
+			};
+
+			partition@2700000 {
+				compatible = "linux,ubi";
+				label = "ubi";
+				reg = <0x02700000 0x0d900000>;
+			};
+		};
+	};
+};
+
+&msi0 {
+	status = "okay";
+};
+
+&pcie0 {
+	status = "okay";
+};
+
+&msi1 {
+	status = "okay";
+};
+
+&pcie1 {
+	status = "okay";
+};
+
+&woe {
+	memory-region = <&woe_ddr_reserved>;
+	status = "okay";
+};

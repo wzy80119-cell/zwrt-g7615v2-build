@@ -5,6 +5,11 @@
 #   prplMesh/EasyMesh auto-adopt disabled, WiFi 7615_2.4G / 7615_5G (WPA2).
 # Only applied to a pristine factory configuration; kept configs are untouched.
 
+case "$(board_name)" in
+zte,g7615v2) ;;
+*) exit 0 ;;
+esac
+
 if uci -q get network.wan >/dev/null 2>&1 || \
    [ "$(uci -q get network.lan.ipaddr)" != "192.168.1.1" ]; then
 	exit 0
