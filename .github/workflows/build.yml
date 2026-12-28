@@ -203,6 +203,12 @@ jobs:
             echo "ERROR: shadowsocks-rust still selected (pulls rust host build; upstream CI LLVM artifact 404)"
             exit 1
           fi
+          if ! grep -qx 'CONFIG_PACKAGE_firewall4=y' .config || \
+             grep -qx 'CONFIG_PACKAGE_firewall=y' .config; then
+            echo "ERROR: firewall4 must be y and legacy firewall unset (per-device rootfs conflict)"
+            grep -n 'firewall' .config | head -20 || true
+            exit 1
+          fi
           missing=""
           while IFS= read -r sym; do
             [ -z "$sym" ] && continue
