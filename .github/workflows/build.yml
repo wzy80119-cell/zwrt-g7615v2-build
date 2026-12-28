@@ -211,15 +211,17 @@ jobs:
               missing="$missing $sym"
             fi
           done < <(grep -E '^CONFIG_[A-Za-z0-9_]+=y$' "$GITHUB_WORKSPACE/config/extras.config" | cut -d= -f1)
-          for t in CONFIG_TARGET_zte CONFIG_TARGET_zte_zx279133 \
-              CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615v2 \
-              CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7610uv3; do
+          for t in CONFIG_TARGET_MULTI_PROFILE CONFIG_TARGET_PER_DEVICE_ROOTFS \
+              CONFIG_TARGET_zte CONFIG_TARGET_zte_zx279133 \
+              CONFIG_TARGET_DEVICE_zte_zx279133_DEVICE_zte_g7615v2 \
+              CONFIG_TARGET_DEVICE_zte_zx279133_DEVICE_zte_f7610uv3; do
             grep -q "^${t}=y" .config || missing="$missing $t"
           done
           if [ -n "$missing" ]; then
             for sym in $missing; do
               echo "=== kconfig block for ${sym#CONFIG_} ==="
-              grep -n -A 45 "^[[:space:]]*config ${sym#CONFIG_}$" tmp/.config-package.in || true
+              grep -n -A 45 "^[[:space:]]*\(menu\)\?config ${sym#CONFIG_}$" \
+                tmp/.config-target.in tmp/.config-package.in || true
               grep -n "${sym#CONFIG_}[= ]" .config || true
             done
             exit 1
