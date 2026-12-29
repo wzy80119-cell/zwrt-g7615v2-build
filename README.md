@@ -26,6 +26,6 @@ GitHub Actions 编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT)（ImmortalWr
   - `zwrt-zte-zx279133-zte_g7615v2-initramfs.itb` / `zwrt-zte-zx279133-zte_f7610uv3-initramfs.itb`：已补 `/init`，可直接 TTL + TFTP 内存启动
   - `zwrt-zte-zx279133-zte_g7615v2-initramfs.unpatched.itb` / `zwrt-zte-zx279133-zte_f7610uv3-initramfs.unpatched.itb`：原版 `/init`（仅供对照）
   - `zwrt-zte-zx279133-zte_g7615v2-squashfs-sysupgrade.bin` / `zwrt-zte-zx279133-zte_f7610uv3-squashfs-sysupgrade.bin`：持久化固件（在内存版里 `sysupgrade -n`，或在现有 ZWRT 上 `sysupgrade`）
-  - 两台各自的 `.manifest`，以及共用 `config.buildinfo`、`feeds.buildinfo`、`version.buildinfo`、`VERSION.txt`、`RELEASE_NOTES.md`、`SHA256SUMS.release`
+  - 共用 `config.buildinfo`、`feeds.buildinfo`、`version.buildinfo`、`VERSION.txt`、`RELEASE_NOTES.md`、`SHA256SUMS.release`
 - 构建日志 artifact：`zwrt-g7615v2-build-logs`（`build.log` / `build-retry.log` / `config.final` / `patch-initramfs.log`）
 - 刷机步骤与 TTL 接线见 fxfall/ZWRT `docs/flashing/ttl-flash-g7615v2.md`
