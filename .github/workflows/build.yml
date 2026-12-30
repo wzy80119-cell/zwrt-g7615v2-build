@@ -53,10 +53,10 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
           if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            latest=$(git ls-remote "$ZWRT_REPO" refs/heads/next | awk '{print $1}')
-            echo "upstream next=$latest"
+            latest=$(git ls-remote "$ZWRT_REPO" refs/heads/master | awk '{print $1}')
+            echo "upstream master=$latest"
             if [ "${#latest}" -ne 40 ]; then
-              echo "ERROR: failed to resolve upstream next" >&2
+              echo "ERROR: failed to resolve upstream master" >&2
               exit 1
             fi
             if [ "$latest" = "$pinned" ] && [ "$FORCE" != "true" ]; then

@@ -5,8 +5,8 @@ GitHub Actions 编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT)（ImmortalWr
 - `zte_g7615v2`：联通 G7615V2（vid=77）
 - `zte_f7610uv3`：ZTE ZXHN F7610UV3（HW V3.0，vid=0x53）
 
-- 源码提交：以 `.zwrt-ref` 为准（当前指向 `c5764c3e848919c5e3c1ffaf8b5f1630f5f5dc76`，next 分支）
-- 触发：push 到 `main`（仅 `.github/`、`README.md` 除外）、Actions 手动（可勾选强制重编），或由外部定时器（NAS `192.168.3.106` 的 systemd timer `zwrt-dispatch.timer`，脚本 `/usr/local/sbin/zwrt-dispatch`）每天 **06:00 / 12:00 / 18:00（北京时间）** 调用 `workflow_dispatch` API 检查 fxfall/ZWRT `next`（GitHub 自身 `schedule` 已移除）；有新提交时按最新提交编译，成功后自动把 `.zwrt-ref` 更新为该提交
+- 源码提交：以 `.zwrt-ref` 为准（fxfall/ZWRT 的 `master` 分支）
+- 触发：push 到 `main`（仅 `.github/`、`README.md` 除外）、Actions 手动（可勾选强制重编），或由外部定时器（NAS `192.168.3.106` 的 systemd timer `zwrt-dispatch.timer`，脚本 `/usr/local/sbin/zwrt-dispatch`）每天 **06:00 / 12:00 / 18:00（北京时间）** 调用 `workflow_dispatch` API 检查 fxfall/ZWRT `master`（GitHub 自身 `schedule` 已移除）；有新提交时按最新提交编译，成功后自动把 `.zwrt-ref` 更新为该提交
 - 版本号规则：每次构建生成 `vYYYY.MM.DD-build<N>`（北京时间日期 + Actions 构建序号），通过 `CONFIG_VERSION_CODE` 写入固件，可在 `DISTRIB_REVISION` / `DISTRIB_DESCRIPTION` 中看到；Release tag 仍为 `g7615v2-build-<N>`
 - 中文发布说明：每次构建自动运行 `scripts/gen_release_notes.py`，生成 `RELEASE_NOTES.md`（含版本号、上游提交区间、按模块分类的中文更新说明、两台设备各自的默认配置、产物列表与刷机提示），并作为 Release 正文和附件；`VERSION.txt` 记录版本号
 - 配置：`config/base.config`（target + 两个设备）+ `config/extras.config`（包）
@@ -20,7 +20,7 @@ GitHub Actions 编译 [fxfall/ZWRT](https://github.com/fxfall/ZWRT)（ImmortalWr
 - 板级 overlay：`zwrt-overlay/` 编译前拷入 `ZWRT/`，按上游“Add 2 Files & Run”规则只补两个 drop-in 文件（无需改上游 Makefile/Config.in/CI）：
   - `target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-f7610uv3.dts`：F7610UV3 设备树（上游 DTS Makefile 自动编译 `*.dts`）
   - `target/linux/zte/image/boards/community/zte_f7610uv3.mk`：F7610UV3 镜像/包定义，复用 `$(Device/zte-xgpon-onu-nand-ubi)`（上游 image Makefile 自动包含 `image/boards/community/*.mk`）
-  - 上游 `fxfall/ZWRT` `next` 每次更新后，构建都会把这 2 个文件叠到新源码上，两个设备一起编译；只有上游板级接口发生不兼容变化时才需要同步调整该 overlay
+  - 上游 `fxfall/ZWRT` `master` 每次更新后，构建都会把这 2 个文件叠到新源码上，两个设备一起编译；只有上游板级接口发生不兼容变化时才需要同步调整该 overlay
 - initramfs：构建后由 `scripts/patch_initramfs_init.py` 逐个改写两台设备 FIT 里的 `/init` 为最小 `exec /sbin/init`（512 MiB 板子上原版 tmpfs 拷贝会 OOM），并重算 crc32/sha1/sha256；每台原版保留为 `*.unpatched.itb`
 - 产物：Actions artifact `zwrt-g7615v2-firmware` 与 Release `g7615v2-build-<run>`
   - `zwrt-zte-zx279133-zte_g7615v2-initramfs.itb` / `zwrt-zte-zx279133-zte_f7610uv3-initramfs.itb`：已补 `/init`，可直接 TTL + TFTP 内存启动
