@@ -356,14 +356,27 @@ jobs:
           NEW_REF: ${{ needs.check.outputs.ref }}
         run: |
           set -euo pipefail
-          cur=$(tr -d ' \t\r\n' < .zwrt-ref)
-          if [ "$cur" = "$NEW_REF" ]; then
-            echo "Pinned ref already at $NEW_REF"
-            exit 0
-          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          printf '%s\n' "$NEW_REF" > .zwrt-ref
-          git add .zwrt-ref
-          git commit -m "zwrt: update upstream ref to ${NEW_REF:0:7}"
-          git push origin HEAD:main
+          for attempt in 1 2 3 4 5; do
+            # Build jobs can wait in the concurrency queue while main advances;
+            # always commit on top of the latest origin/main instead of the
+            # stale checkout SHA from the triggering event.
+            git fetch --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+            remote_cur=$(git show origin/main:.zwrt-ref | tr -d ' \t\r\n')
+            if [ "$remote_cur" = "$NEW_REF" ]; then
+              echo "Pinned ref already at $NEW_REF"
+              exit 0
+            fi
+            git checkout -B zwrt-pin origin/main
+            printf '%s\n' "$NEW_REF" > .zwrt-ref
+            git add .zwrt-ref
+            git commit -m "zwrt: update upstream ref to ${NEW_REF:0:7}"
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            echo "WARN: push rejected (attempt ${attempt}/5), retrying on latest main"
+            sleep $((attempt * 2))
+          done
+          echo "ERROR: failed to record pinned upstream ref ${NEW_REF}" >&2
+          exit 1
